@@ -1,10 +1,14 @@
 import sqlite3
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 
 app = FastAPI()
 active_users: dict[str, WebSocket] = {}
 DB_FILE = "chat.db"
 
+@app.get("/")
+def home():
+    return FileResponse("index.html")
 
 def init_db():
     conn = sqlite3.connect(DB_FILE)

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WhatsApp Clone</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { height: 100vh; display: flex; background: #d1d7db; }
+    .app { display: flex; width: 100%; max-width: 1100px; height: 92vh; margin: auto; background: #fff; box-shadow: 0 4px 20px rgba(0,0,0,0.12); border-radius: 8px; overflow: hidden; }
+
+    /* Left sidebar */
+    .sidebar { width: 320px; border-right: 1px solid #ddd; display: flex; flex-direction: column; background: #fff; }
+    .sidebar-header { background: #008069; color: #fff; padding: 14px 16px; font-weight: 600; font-size: 18px; }
+    .login-box, .new-chat-box { padding: 10px 12px; border-bottom: 1px solid #eee; display: flex; gap: 6px; }
+    input { flex: 1; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; outline: none; }
+    button { padding: 8px 14px; background: #008069; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; }
+    button:hover { background: #016b58; }
+    .contacts { flex: 1; overflow-y: auto; }
+    .contact { padding: 14px 16px; border-bottom: 1px solid #f2f2f2; cursor: pointer; }
+    .contact:hover, .contact.active { background: #f0f2f5; font-weight: 600; }
+
+    /* Right chat area */
+    .chat { flex: 1; display: flex; flex-direction: column; background: #efeae2; }
+    .chat-header { background: #f0f2f5; padding: 14px 18px; border-bottom: 1px solid #ddd; font-weight: 600; color: #111; }
+    .messages { flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .bubble { max-width: 65%; padding: 8px 12px; border-radius: 8px; font-size: 14px; line-height: 1.4; box-shadow: 0 1px 1px rgba(0,0,0,0.08); }
+    .sent { align-self: flex-end; background: #d9fdd3; }
+    .received { align-self: flex-start; background: #ffffff; }
+    .system { align-self: center; background: #fff3cd; font-size: 12px; color: #555; }
+    .input-bar { background: #f0f2f5; padding: 10px 14px; display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="sidebar">
+      <div class="sidebar-header">WhatsApp Clone</div>
+      <div class="login-box">
+        <input id="me-input" placeholder="Your name (e.g. alice)" />
+        <button onclick="connect()">Connect</button>
+      </div>
+      <div class="new-chat-box">
+        <input id="target-input" placeholder="Chat with (e.g. bob)" />
+        <button onclick="openChat()">Chat</button>
+      </div>
+      <div id="contacts" class="contacts"></div>
+    </div>
+
+    <div class="chat">
+      <div id="chat-header" class="chat-header">Connect and pick a contact to start</div>
+      <div id="messages" class="messages"></div>
+      <div class="input-bar">
+        <input id="msg-input" placeholder="Type a message..." onkeydown="if(event.key==='Enter') sendMessage()" />
+        <button onclick="sendMessage()">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let me = "";
+    let currentChat = "";
+    let ws = null;
+    const contactSet = new Set();
+
+    function connect() {
+      const name = document.getElementById("me-input").value.trim().toLowerCase();
+      if (!name) return;
+      me = name;
+
+      if (ws) ws.close();
+      ws = new WebSocket(`ws://${location.host}/ws/${me}`);
+
+      ws.onopen = () => {
+        document.getElementById("chat-header").textContent = `Connected as ${me} — pick someone to chat with`;
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.from === "System") {
+          addBubble(msg.text, "system");
+          return;
+        }
+        addContact(msg.from);
+        if (msg.from === currentChat) {
+          addBubble(msg.text, "received");
+        }
+      };
+    }
+
+    async function openChat(nameOverride) {
+      if (!me) { alert("Click Connect with your name first!"); return; }
+      const target = (nameOverride || document.getElementById("target-input").value).trim().toLowerCase();
+      if (!target || target === me) return;
+
+      currentChat = target;
+      addContact(target);
+      document.getElementById("chat-header").textContent = `Chatting with ${currentChat}`;
+      document.getElementById("messages").innerHTML = "";
+
+      // Load saved chat history from Python + SQLite
+      const res = await fetch(`/messages/${me}/${currentChat}`);
+      const history = await res.json();
+      history.forEach((m) => addBubble(m.text, m.from === me ? "sent" : "received"));
+    }
+
+    function sendMessage() {
+      const input = document.getElementById("msg-input");
+      const text = input.value.trim();
+      if (!ws || !currentChat || !text) return;
+
+      ws.send(JSON.stringify({ to: currentChat, text }));
+      addBubble(text, "sent");
+      input.value = "";
+    }
+
+    function addBubble(text, type) {
+      const box = document.getElementById("messages");
+      const div = document.createElement("div");
+      div.className = `bubble ${type}`;
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function addContact(name) {
+      if (contactSet.has(name)) return;
+      contactSet.add(name);
+      const div = document.createElement("div");
+      div.className = "contact";
+      div.textContent = name;
+      div.onclick = () => openChat(name);
+      document.getElementById("contacts").appendChild(div);
+    }
+  </script>
+</body>
+</html>
