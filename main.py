@@ -6,9 +6,6 @@ app = FastAPI()
 active_users: dict[str, WebSocket] = {}
 DB_FILE = "chat.db"
 
-@app.get("/")
-def home():
-    return FileResponse("index.html")
 
 def init_db():
     conn = sqlite3.connect(DB_FILE)
@@ -40,7 +37,7 @@ init_db()
 
 @app.get("/")
 def home():
-    return {"status": "WhatsApp server is running!"}
+    return FileResponse("index.html")
 
 
 @app.get("/messages/{user1}/{user2}")
@@ -90,5 +87,6 @@ async def chat_endpoint(websocket: WebSocket, username: str):
                 })
 
     except WebSocketDisconnect:
-        del active_users[username]
+        if active_users.get(username) is websocket:
+            del active_users[username]
         print(f"{username} disconnected.")
