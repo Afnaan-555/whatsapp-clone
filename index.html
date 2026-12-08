@@ -68,7 +68,8 @@
       me = name;
 
       if (ws) ws.close();
-      ws = new WebSocket(`ws://${location.host}/ws/${me}`);
+      const protocol = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${protocol}://${location.host}/ws/${me}`);
 
       ws.onopen = () => {
         document.getElementById("chat-header").textContent = `Connected as ${me} — pick someone to chat with`;
