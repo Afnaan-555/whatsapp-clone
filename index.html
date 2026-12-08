@@ -17,8 +17,10 @@
     button { padding: 8px 14px; background: #008069; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; white-space: nowrap; }
     button:hover { background: #016b58; }
     .contacts { flex: 1; overflow-y: auto; }
-    .contact { padding: 14px 16px; border-bottom: 1px solid #f2f2f2; cursor: pointer; }
+    .contact { padding: 14px 16px; border-bottom: 1px solid #f2f2f2; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
     .contact:hover, .contact.active { background: #f0f2f5; font-weight: 600; }
+    .unread-dot { width: 10px; height: 10px; border-radius: 50%; background: #25d366; display: none; }
+    .contact.unread .unread-dot { display: inline-block; }
 
     /* Right chat area */
     .chat { flex: 1; display: flex; flex-direction: column; background: #efeae2; min-width: 0; }
@@ -77,19 +79,44 @@
     let me = "";
     let currentChat = "";
     let ws = null;
-    const contactSet = new Set();
+    let reconnectTimer = null;
+    const contactElements = {};
+
+    // Auto-restore saved name & chat on page refresh
+    window.addEventListener("DOMContentLoaded", () => {
+      const savedMe = localStorage.getItem("me");
+      const savedChat = localStorage.getItem("currentChat");
+      if (savedMe) {
+        document.getElementById("me-input").value = savedMe;
+        connect();
+      }
+      if (savedMe && savedChat) {
+        document.getElementById("target-input").value = savedChat;
+        openChat(savedChat);
+      }
+    });
 
     function connect() {
       const name = document.getElementById("me-input").value.trim().toLowerCase();
       if (!name) return;
       me = name;
+      localStorage.setItem("me", me);
 
-      if (ws) ws.close();
+      clearTimeout(reconnectTimer);
+      if (ws) {
+        ws.onclose = null; // avoid triggering reconnect for manual switch
+        ws.close();
+      }
+
       const protocol = location.protocol === "https:" ? "wss" : "ws";
       ws = new WebSocket(`${protocol}://${location.host}/ws/${me}`);
 
       ws.onopen = () => {
-        document.getElementById("chat-title").textContent = `Connected as ${me}`;
+        if (!currentChat) {
+          document.getElementById("chat-title").textContent = `Connected as ${me}`;
+        } else {
+          loadHistory(currentChat); // sync any messages missed during reconnect
+        }
       };
 
       ws.onmessage = (event) => {
@@ -98,10 +125,19 @@
           addBubble(msg.text, "system");
           return;
         }
-        addContact(msg.from);
         if (msg.from === currentChat) {
+          addContact(msg.from, false);
           addBubble(msg.text, "received");
+        } else {
+          addContact(msg.from, true); // show green dot if chat isn't open
         }
+      };
+
+      // Auto-reconnect after 2 seconds if connection drops
+      ws.onclose = () => {
+        reconnectTimer = setTimeout(() => {
+          if (me) connect();
+        }, 2000);
       };
     }
 
@@ -111,13 +147,20 @@
       if (!target || target === me) return;
 
       currentChat = target;
-      addContact(target);
-      document.getElementById("chat-title").textContent = currentChat;
-      document.getElementById("messages").innerHTML = "";
-      document.getElementById("app").classList.add("chat-open");
+      localStorage.setItem("currentChat", currentChat);
+      addContact(target, false);
+      contactElements[target].classList.remove("unread");
 
-      const res = await fetch(`/messages/${me}/${currentChat}`);
+      document.getElementById("chat-title").textContent = currentChat;
+      document.getElementById("app").classList.add("chat-open");
+      await loadHistory(currentChat);
+    }
+
+    async function loadHistory(target) {
+      const res = await fetch(`/messages/${me}/${target}`);
       const history = await res.json();
+      const box = document.getElementById("messages");
+      box.innerHTML = "";
       history.forEach((m) => addBubble(m.text, m.from === me ? "sent" : "received"));
     }
 
@@ -128,7 +171,13 @@
     function sendMessage() {
       const input = document.getElementById("msg-input");
       const text = input.value.trim();
-      if (!ws || !currentChat || !text) return;
+      if (!currentChat || !text) return;
+
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        addBubble("Reconnecting... try sending again in a moment.", "system");
+        connect();
+        return;
+      }
 
       ws.send(JSON.stringify({ to: currentChat, text }));
       addBubble(text, "sent");
@@ -144,14 +193,19 @@
       box.scrollTop = box.scrollHeight;
     }
 
-    function addContact(name) {
-      if (contactSet.has(name)) return;
-      contactSet.add(name);
-      const div = document.createElement("div");
-      div.className = "contact";
-      div.textContent = name;
-      div.onclick = () => openChat(name);
-      document.getElementById("contacts").appendChild(div);
+    function addContact(name, unread) {
+      if (!contactElements[name]) {
+        const div = document.createElement("div");
+        div.className = "contact";
+        div.innerHTML = `<span></span><span class="unread-dot"></span>`;
+        div.firstChild.textContent = name;
+        div.onclick = () => openChat(name);
+        document.getElementById("contacts").appendChild(div);
+        contactElements[name] = div;
+      }
+      if (unread) {
+        contactElements[name].classList.add("unread");
+      }
     }
   </script>
 </body>
